@@ -13,13 +13,13 @@
       # because NixOS does not ship JavaFX with Java 8
       mkNCALayer = pkgs: with pkgs;
         let
-          version = "1.2.1";
+          version = "1.2.2";
           pname = "ncalayer";
 
           # Download the official ncalayer.zip from Kazakhstan PKI
           ncalayer-zip = fetchurl {
             url = "https://ncl.pki.gov.kz/images/NCALayer/ncalayer.zip";
-            sha1 = "0341e0e0a6a983bb46cca454f75356d85f451be9";
+            sha1 = "ee0219f72b26b23e25d9f26afc246ca14e16c394";
           };
         in
         stdenv.mkDerivation {
