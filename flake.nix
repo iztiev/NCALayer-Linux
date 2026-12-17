@@ -41,9 +41,10 @@
             libxxf86vm
             libGL
 
-            # GTK libraries (both GTK2 and GTK3 for compatibility)
+            # GTK libraries. GTK3 only: gtk2 is broken in nixpkgs (final release
+            # Dec 2020, removal planned for NixOS 27.05), so the bundled JavaFX
+            # is pinned to its GTK3 backend below instead.
             glib
-            gtk2
             gtk3
             gdk-pixbuf
             cairo
@@ -115,6 +116,11 @@
             mkdir -p $out/lib
             cp -r additions/jre8_ncalayer $out/lib/jre
 
+            # JavaFX 8 ships both GTK backends and prefers GTK2 by default. Drop
+            # the GTK2 one (nothing can satisfy its libgtk-x11-2.0 dependency now)
+            # and force GTK3 via -Djdk.gtk.version=3 in the launcher.
+            rm -f $out/lib/jre/lib/amd64/libglassgtk2.so
+
             # Install JAR and certificates
             install -Dm644 ncalayer.jar $out/share/${pname}/ncalayer.jar
             install -Dm644 additions/cert/root_rsa.cer $out/share/${pname}/cert/root_rsa.cer
@@ -135,7 +141,7 @@
             cat > $out/bin/${pname} << EOF
 #!/bin/bash
 export PATH="${lib.makeBinPath [ nss.tools ]}:\$PATH"
-export LD_LIBRARY_PATH="${lib.makeLibraryPath [ gtk3 gtk2 gdk-pixbuf cairo pango atk glib libGL libx11 ]}:\$LD_LIBRARY_PATH"
+export LD_LIBRARY_PATH="${lib.makeLibraryPath [ gtk3 gdk-pixbuf cairo pango atk glib libGL libx11 ]}:\$LD_LIBRARY_PATH"
 export GTK_PATH="${gtk3}/lib/gtk-3.0"
 export GDK_PIXBUF_MODULE_FILE="${gdk-pixbuf}/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"
 export GDK_BACKEND=x11
@@ -144,6 +150,7 @@ export GSETTINGS_SCHEMA_DIR="$GTK3_GSCHEMA_DIR"
 unset WAYLAND_DISPLAY
 
 exec $out/lib/jre/bin/java \\
+  -Djdk.gtk.version=3 \\
   -Dsun.security.smartcardio.library=${pcsclite}/lib/libpcsclite.so.1 \\
   -jar $out/share/${pname}/ncalayer.jar "\$@" 2>/dev/null &
 EOF
