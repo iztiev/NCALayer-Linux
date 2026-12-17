@@ -227,27 +227,34 @@ EOF
               services.pcscd.enable = mkIf cfg.enableSmartCards true;
 
               # Install certificates for all active users during system activation (only once)
+              # certutil can only add certificates to NSS databases that already
+              # exist, and it never creates one. On a fresh install this runs
+              # before any browser has made a profile, so there is nothing to
+              # install into yet.
+              #
+              # This used to be gated on a ~/.config/NCALayer/certs-installed
+              # marker written whenever the installer exited 0 - which it did
+              # even when it found no databases. The first, database-less run
+              # therefore recorded success permanently and the certificates were
+              # never installed, leaving browsers unable to reach NCALayer over
+              # wss://127.0.0.1:13579.
+              #
+              # Instead, run on every activation. Adding a certificate that is
+              # already present is a no-op, so this is idempotent, it retries
+              # until a browser profile exists, and it also picks up profiles
+              # created later (a second Chromium store, a new Firefox profile).
               system.activationScripts.ncalayer-install-certs = mkIf cfg.installCerts ''
-                echo "Checking NCALayer certificate installation for active users..."
+                echo "Installing NCALayer certificates for active users..."
                 for user_runtime in /run/user/*; do
                   if [ -d "$user_runtime" ]; then
                     uid=$(basename "$user_runtime")
                     username=$(${pkgs.coreutils}/bin/id -nu "$uid" 2>/dev/null || echo "")
                     if [ -n "$username" ]; then
-                      home_dir=$(eval echo "~$username")
-                      config_dir="$home_dir/.config/NCALayer"
-                      marker_file="$config_dir/certs-installed"
-
-                      if [ -n "$home_dir" ] && [ ! -f "$marker_file" ]; then
-                        echo "  Installing certificates for user: $username (first time)"
-                        if ${pkgs.su}/bin/su -l "$username" -c "${cfg.package}/bin/ncalayer-install-certs"; then
-                          # Create config directory and marker file after successful installation
-                          ${pkgs.coreutils}/bin/mkdir -p "$config_dir"
-                          ${pkgs.coreutils}/bin/chown "$username" "$config_dir"
-                          ${pkgs.coreutils}/bin/install -o "$username" -m 644 /dev/null "$marker_file"
-                        fi
+                      if ${pkgs.su}/bin/su -l "$username" -c "${cfg.package}/bin/ncalayer-install-certs" >/dev/null 2>&1; then
+                        echo "  $username: certificates present in all browser databases"
                       else
-                        echo "  Certificates already installed for user: $username (skipping)"
+                        echo "  $username: no browser certificate database yet; will retry on next activation"
+                        echo "    (run 'ncalayer-install-certs' after starting your browser once)"
                       fi
                     fi
                   fi

@@ -66,9 +66,32 @@ echo ""
 INSTALLED_COUNT=0
 DB_COUNT=0
 
+# Where NSS certificate databases actually live. This script runs on every
+# system activation, so searching the whole of $HOME (which can be large and
+# contain network mounts) is avoided in favour of the known locations.
+NSS_ROOTS="
+$HOME/.mozilla
+$HOME/.config/mozilla
+$HOME/.thunderbird
+$HOME/.config/thunderbird
+$HOME/.pki
+$HOME/.local/share/pki
+$HOME/.var/app
+$HOME/snap
+"
+
+find_dbs() {
+    local name="$1" root
+    while IFS= read -r root; do
+        [ -n "$root" ] || continue
+        [ -d "$root" ] || continue
+        find "$root" -maxdepth 6 -name "$name" 2>/dev/null
+    done <<< "$NSS_ROOTS" | sort -u
+}
+
 # Install to cert8.db (old NSS database format - Firefox/Chrome legacy)
 echo "Searching for cert8.db (legacy NSS databases)..."
-for certDB in $(find ~/ -name "cert8.db" 2>/dev/null); do
+for certDB in $(find_dbs "cert8.db"); do
     certdir=$(dirname "$certDB")
     DB_COUNT=$((DB_COUNT + 1))
     echo "  Found: $certdir"
@@ -94,7 +117,7 @@ echo ""
 
 # Install to cert9.db (new NSS database format - Firefox/Chrome modern)
 echo "Searching for cert9.db (modern NSS databases)..."
-for certDB in $(find ~/ -name "cert9.db" 2>/dev/null); do
+for certDB in $(find_dbs "cert9.db"); do
     certdir=$(dirname "$certDB")
     DB_COUNT=$((DB_COUNT + 1))
     echo "  Found: $certdir"
@@ -127,6 +150,11 @@ if [ $DB_COUNT -eq 0 ]; then
     echo "  - Chrome:  ~/.pki/nssdb/"
     echo ""
     echo "Make sure your browser is installed and has been run at least once."
+    echo ""
+    # Exit non-zero: nothing was installed. On a fresh system this script runs
+    # before any browser has created a profile, and a zero exit here used to be
+    # recorded as success, so the certificates were never installed at all.
+    exit 1
 elif [ $INSTALLED_COUNT -eq 0 ]; then
     echo -e "${YELLOW}No new certificates installed${NC}"
     echo "Certificates may already be installed in all databases."
